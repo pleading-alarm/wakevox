@@ -99,9 +99,9 @@ async def generate_emotional(
     """
     ElevenLabs Voice Changer.
  
-    Тембр (files, макс. 2 — те же референсы, что и для Fish Audio) клонируется
-    ВРЕМЕННО прямо на время этого запроса, а не хранится постоянно: иначе при
-    тысячах пользователей мы упрёмся в лимит voice slots тарифа ElevenLabs.
+    Тембр (files, макс. 7 записей одного голоса) клонируется ВРЕМЕННО прямо
+    на время этого запроса, а не хранится постоянно: иначе при тысячах
+    пользователей мы упрёмся в лимит voice slots тарифа ElevenLabs.
  
     Шаги: clone (Instant Voice Cloning) -> speech-to-speech (Voice Changer,
     перенос тайминга/эмоции с emotional_audio на этот тембр) -> delete клона.
@@ -116,13 +116,16 @@ async def generate_emotional(
  
     voice_id = None
     try:
-        # 1) Клонируем тембр (Instant Voice Cloning) — максимум 2 файла, как у Fish Audio
+        # 1) Клонируем тембр (Instant Voice Cloning) — максимум 7 файлов
         clone_parts = []
-        for f in files[:2]:
+        for f in files[:7]:
             raw = await f.read()
             filename = f.filename or "reference.m4a"
             print(f"Reference for cloning: {filename}, {len(raw)} bytes")
-            clone_parts.append(("files", (filename, raw, "audio/mpeg")))
+            clone_parts.append((
+                "files",
+                (filename, raw, f.content_type or "application/octet-stream"),
+            ))
  
         temp_name = f"wakevox_temp_{uuid.uuid4().hex[:10]}"
  
@@ -148,7 +151,11 @@ async def generate_emotional(
             # eleven_multilingual_sts_v2 — иначе дефолт eleven_english_sts_v2
             # будет хуже работать с не-английскими записями (14 языков приложения)
             data={"model_id": "eleven_multilingual_sts_v2"},
-            files={"audio": (emotional_filename, emotional_raw, "audio/mpeg")},
+            files={"audio": (
+                emotional_filename,
+                emotional_raw,
+                emotional_audio.content_type or "application/octet-stream",
+            )},
             timeout=120,
         )
         sts_resp.raise_for_status()
