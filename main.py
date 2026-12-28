@@ -9,7 +9,7 @@ from fish_audio_sdk import ReferenceAudio, Session, TTSRequest
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
-import limits
+import server_limits
 from auth import verify_app_key
 
 
@@ -47,7 +47,7 @@ async def reject_large_requests(request: Request, call_next):
         length = request.headers.get("content-length", "")
         if not length.isdigit():
             return JSONResponse({"detail": "Content-Length required"}, status_code=411)
-        if int(length) > limits.MAX_REQUEST_BYTES:
+        if int(length) > server_limits.MAX_REQUEST_BYTES:
             return JSONResponse({"detail": "Request is too large"}, status_code=413)
     return await call_next(request)
 
@@ -75,12 +75,12 @@ def generate(
     if len(prompt) > MAX_PROMPT_LENGTH:
         raise HTTPException(status_code=413, detail="Text is too long")
 
-    with limits.work_slot():
+    with server_limits.work_slot():
         uploads = files[:2] + (emotion or [])[:2]
         references = [
-            ReferenceAudio(audio=limits.read_upload(upload), text="") for upload in uploads
+            ReferenceAudio(audio=server_limits.read_upload(upload), text="") for upload in uploads
         ]
-        day = limits.text_requests.take(1)
+        day = server_limits.text_requests.take(1)
         try:
             session = Session(FISH_API_KEY)
             audio_bytes = b"".join(session.tts(TTSRequest(
@@ -89,7 +89,7 @@ def generate(
                 format="mp3",
             ), backend="s2-pro"))
         except Exception as error:
-            limits.text_requests.give_back(day, 1)
+            server_limits.text_requests.give_back(day, 1)
             print(f"Fish Audio error: {error}")
             raise HTTPException(status_code=502, detail="Voice service error") from error
 
@@ -114,22 +114,22 @@ def generate_emotional(
     if not ELEVENLABS_API_KEY:
         raise HTTPException(status_code=500, detail="ElevenLabs API key not configured")
 
-    with limits.work_slot():
+    with server_limits.work_slot():
         # Всё проверяем до обращения к платному сервису.
-        sample = limits.read_upload(emotional_audio)
-        seconds = limits.check_sample(sample)
+        sample = server_limits.read_upload(emotional_audio)
+        seconds = server_limits.check_sample(sample)
         clone_parts = []
         for upload in files[:7]:
-            original = limits.read_upload(upload)
-            limits.check_original(original)
+            original = server_limits.read_upload(upload)
+            server_limits.check_original(original)
             clone_parts.append(("files", audio_part(upload, original, "reference.m4a")))
 
-        day = limits.sample_seconds.take(seconds)
+        day = server_limits.sample_seconds.take(seconds)
         try:
             audio_bytes = change_voice(
                 clone_parts, audio_part(emotional_audio, sample, "emotion.m4a"))
         except requests.HTTPError as error:
-            limits.sample_seconds.give_back(day, seconds)
+            server_limits.sample_seconds.give_back(day, seconds)
             print(f"ElevenLabs error {error.response.status_code}: {error.response.text[:1000]}")
             busy = error.response.status_code == 429
             raise HTTPException(
@@ -139,7 +139,7 @@ def generate_emotional(
             print(f"ElevenLabs timeout: {error}")
             raise HTTPException(status_code=504, detail="Voice service timeout") from error
         except Exception as error:
-            limits.sample_seconds.give_back(day, seconds)
+            server_limits.sample_seconds.give_back(day, seconds)
             print(f"Error: {error}")
             raise HTTPException(status_code=500, detail="Voice service error") from error
 
