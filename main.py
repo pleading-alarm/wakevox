@@ -1,189 +1,210 @@
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends, Request
-from fastapi.responses import StreamingResponse
 import io
 import os
 import uuid
+
 import requests
-from fish_audio_sdk import Session, TTSRequest, ReferenceAudio
- 
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse, StreamingResponse
+from fish_audio_sdk import ReferenceAudio, Session, TTSRequest
 from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
- 
+
+import limits
 from auth import verify_app_key
- 
-app = FastAPI()
- 
-limiter = Limiter(key_func=get_remote_address)
+
+
+def client_address(request: Request) -> str:
+    """Адрес самого пользователя: Render передаёт его в заголовке CF-Connecting-IP."""
+    address = request.headers.get("cf-connecting-ip")
+    if address:
+        return address.strip()
+    return request.client.host if request.client else "unknown"
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+limiter = Limiter(key_func=client_address)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
- 
+
 FISH_API_KEY = os.environ.get("FISH_API_KEY", "")
 ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY", "")
-ELEVENLABS_BASE = "https://api.elevenlabs.io/v1"
- 
+ELEVENLABS_BASE = os.environ.get("ELEVENLABS_BASE", "https://api.elevenlabs.io/v1")
+
+MAX_PROMPT_LENGTH = 1000
+
 GENERATE_TEXT = (
     "[crying] Please... [sobbing] wake up... [weeping] I beg you... "
     "[moaning] I'm so sorry... [exhale] I was wrong... [crying] I love you so much... "
     "[sobbing] Please... [whispering] don't leave me... [crying] wake up..."
 )
- 
+
+
+@app.middleware("http")
+async def reject_large_requests(request: Request, call_next):
+    """Слишком большой запрос отклоняется до того, как сервер начнёт его принимать."""
+    if request.method == "POST":
+        length = request.headers.get("content-length", "")
+        if not length.isdigit():
+            return JSONResponse({"detail": "Content-Length required"}, status_code=411)
+        if int(length) > limits.MAX_REQUEST_BYTES:
+            return JSONResponse({"detail": "Request is too large"}, status_code=413)
+    return await call_next(request)
+
+
 @app.get("/")
-def root():
+async def root():
     return {"status": "ok"}
- 
+
+
+# Обработчики ниже объявлены через def, а не async def: FastAPI выполняет их в
+# отдельных потоках, и долгий ответ ElevenLabs не останавливает весь сервер.
+
+
 @app.post("/generate", dependencies=[Depends(verify_app_key)])
 @limiter.limit("20/hour")
-async def generate(
+def generate(
     request: Request,
     prompt: str = Form(...),
     files: list[UploadFile] = File(...),
     emotion: list[UploadFile] = File(None),
 ):
+    """Озвучка текста через Fish Audio (используется старым приложением)."""
     if not FISH_API_KEY:
         raise HTTPException(status_code=500, detail="API key not configured")
- 
-    if not files:
-        raise HTTPException(status_code=400, detail="No reference audio files provided")
- 
-    try:
-        references = []
- 
-        for f in files[:2]:
-            raw = await f.read()
-            filename = f.filename or "audio.m4a"
-            print(f"Received: {filename}, size: {len(raw)} bytes")
-            references.append(ReferenceAudio(audio=raw, text=""))
- 
-        if emotion:
-            for i, e in enumerate(emotion):
-                emotion_raw = await e.read()
-                if emotion_raw:
-                    print(f"Emotion sample {i+1}: {len(emotion_raw)} bytes")
-                    references.append(ReferenceAudio(audio=emotion_raw, text=""))
-        else:
-            print("No emotion sample provided")
- 
-        session = Session(FISH_API_KEY)
-        text_to_generate = prompt if prompt.strip() else GENERATE_TEXT
- 
-        audio_chunks = []
-        for chunk in session.tts(TTSRequest(
-            text=text_to_generate,
-            references=references,
-            format="mp3",
-        ), backend="s2-pro"):
-            audio_chunks.append(chunk)
- 
-        audio_bytes = b"".join(audio_chunks)
-        print(f"Generated: {len(audio_bytes)} bytes")
- 
-        return StreamingResponse(
-            io.BytesIO(audio_bytes),
-            media_type="audio/mpeg",
-            headers={"Content-Disposition": "attachment; filename=generated.mp3"}
-        )
- 
-    except Exception as e:
-        print(f"Error: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
- 
- 
+    if len(prompt) > MAX_PROMPT_LENGTH:
+        raise HTTPException(status_code=413, detail="Text is too long")
+
+    with limits.work_slot():
+        uploads = files[:2] + (emotion or [])[:2]
+        references = [
+            ReferenceAudio(audio=limits.read_upload(upload), text="") for upload in uploads
+        ]
+        day = limits.text_requests.take(1)
+        try:
+            session = Session(FISH_API_KEY)
+            audio_bytes = b"".join(session.tts(TTSRequest(
+                text=prompt if prompt.strip() else GENERATE_TEXT,
+                references=references,
+                format="mp3",
+            ), backend="s2-pro"))
+        except Exception as error:
+            limits.text_requests.give_back(day, 1)
+            print(f"Fish Audio error: {error}")
+            raise HTTPException(status_code=502, detail="Voice service error") from error
+
+    print(f"Generated: {len(audio_bytes)} bytes")
+    return mp3_response(audio_bytes, "generated.mp3")
+
+
 @app.post("/generate_emotional", dependencies=[Depends(verify_app_key)])
 @limiter.limit("20/hour")
-async def generate_emotional(
+def generate_emotional(
     request: Request,
     files: list[UploadFile] = File(...),
     emotional_audio: UploadFile = File(...),
 ):
     """
     ElevenLabs Voice Changer.
- 
-    Тембр (files, макс. 7 записей одного голоса) клонируется ВРЕМЕННО прямо
-    на время этого запроса, а не хранится постоянно: иначе при тысячах
-    пользователей мы упрёмся в лимит voice slots тарифа ElevenLabs.
- 
-    Шаги: clone (Instant Voice Cloning) -> speech-to-speech (Voice Changer,
-    перенос тайминга/эмоции с emotional_audio на этот тембр) -> delete клона.
-    Удаление клона выполняется в finally, чтобы слот освобождался даже если
-    speech-to-speech упал с ошибкой.
+
+    Голос из files (до 7 записей одного человека) клонируется только на время
+    запроса: clone -> speech-to-speech -> delete. Клон удаляется и после ошибки,
+    иначе он занял бы место в тарифе ElevenLabs.
     """
     if not ELEVENLABS_API_KEY:
         raise HTTPException(status_code=500, detail="ElevenLabs API key not configured")
- 
-    if not files:
-        raise HTTPException(status_code=400, detail="No reference audio files provided")
- 
+
+    with limits.work_slot():
+        # Всё проверяем до обращения к платному сервису.
+        sample = limits.read_upload(emotional_audio)
+        seconds = limits.check_sample(sample)
+        clone_parts = []
+        for upload in files[:7]:
+            original = limits.read_upload(upload)
+            limits.check_original(original)
+            clone_parts.append(("files", audio_part(upload, original, "reference.m4a")))
+
+        day = limits.sample_seconds.take(seconds)
+        try:
+            audio_bytes = change_voice(
+                clone_parts, audio_part(emotional_audio, sample, "emotion.m4a"))
+        except requests.HTTPError as error:
+            limits.sample_seconds.give_back(day, seconds)
+            print(f"ElevenLabs error {error.response.status_code}: {error.response.text[:1000]}")
+            busy = error.response.status_code == 429
+            raise HTTPException(
+                status_code=503 if busy else 500, detail="Voice service error") from error
+        except requests.Timeout as error:
+            # Сервис мог успеть выполнить работу, поэтому секунды не возвращаем.
+            print(f"ElevenLabs timeout: {error}")
+            raise HTTPException(status_code=504, detail="Voice service timeout") from error
+        except Exception as error:
+            limits.sample_seconds.give_back(day, seconds)
+            print(f"Error: {error}")
+            raise HTTPException(status_code=500, detail="Voice service error") from error
+
+    print(f"Generated emotional voice: {len(audio_bytes)} bytes")
+    return mp3_response(audio_bytes, "generated_emotional.mp3")
+
+
+def change_voice(clone_parts: list, sample_part: tuple) -> bytes:
+    headers = {"xi-api-key": ELEVENLABS_API_KEY}
     voice_id = None
     try:
-        # 1) Клонируем тембр (Instant Voice Cloning) — максимум 7 файлов
-        clone_parts = []
-        for f in files[:7]:
-            raw = await f.read()
-            filename = f.filename or "reference.m4a"
-            print(f"Reference for cloning: {filename}, {len(raw)} bytes")
-            clone_parts.append((
-                "files",
-                (filename, raw, f.content_type or "application/octet-stream"),
-            ))
- 
-        temp_name = f"wakevox_temp_{uuid.uuid4().hex[:10]}"
- 
-        clone_resp = requests.post(
+        # 1) Временный клон голоса
+        response = requests.post(
             f"{ELEVENLABS_BASE}/voices/add",
-            headers={"xi-api-key": ELEVENLABS_API_KEY},
-            data={"name": temp_name},
+            headers=headers,
+            data={"name": f"wakevox_temp_{uuid.uuid4().hex[:10]}"},
             files=clone_parts,
-            timeout=60,
+            timeout=45,
         )
-        clone_resp.raise_for_status()
-        voice_id = clone_resp.json()["voice_id"]
+        response.raise_for_status()
+        voice_id = response.json()["voice_id"]
         print(f"Cloned temporary voice: {voice_id}")
- 
-        # 2) Voice Changer — переносим запись эмоционального исполнения на этот тембр
-        emotional_raw = await emotional_audio.read()
-        emotional_filename = emotional_audio.filename or "emotion.m4a"
-        print(f"Emotional performance: {emotional_filename}, {len(emotional_raw)} bytes")
- 
-        sts_resp = requests.post(
+
+        # 2) Слова и эмоция образца голосом клона. Модель указана явно:
+        # модель по умолчанию рассчитана на английский.
+        response = requests.post(
             f"{ELEVENLABS_BASE}/speech-to-speech/{voice_id}",
-            headers={"xi-api-key": ELEVENLABS_API_KEY},
-            # eleven_multilingual_sts_v2 — иначе дефолт eleven_english_sts_v2
-            # будет хуже работать с не-английскими записями (14 языков приложения)
+            headers=headers,
             data={"model_id": "eleven_multilingual_sts_v2"},
-            files={"audio": (
-                emotional_filename,
-                emotional_raw,
-                emotional_audio.content_type or "application/octet-stream",
-            )},
-            timeout=120,
+            files={"audio": sample_part},
+            timeout=80,
         )
-        sts_resp.raise_for_status()
-        audio_bytes = sts_resp.content
-        print(f"Generated emotional voice: {len(audio_bytes)} bytes")
- 
-        return StreamingResponse(
-            io.BytesIO(audio_bytes),
-            media_type="audio/mpeg",
-            headers={"Content-Disposition": "attachment; filename=generated_emotional.mp3"}
-        )
- 
-    except requests.HTTPError as e:
-        detail = e.response.text if e.response is not None else str(e)
-        print(f"ElevenLabs error: {detail}")
-        raise HTTPException(status_code=500, detail=detail)
-    except Exception as e:
-        print(f"Error: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        response.raise_for_status()
+        return response.content
     finally:
-        # 3) Удаляем временный клон в любом случае — иначе слот останется занят навсегда
         if voice_id:
-            try:
-                del_resp = requests.delete(
-                    f"{ELEVENLABS_BASE}/voices/{voice_id}",
-                    headers={"xi-api-key": ELEVENLABS_API_KEY},
-                    timeout=30,
-                )
-                print(f"Deleted temp voice {voice_id}: status {del_resp.status_code}")
-            except Exception as cleanup_err:
-                print(f"WARNING: failed to delete temp voice {voice_id}: {cleanup_err}")
+            delete_voice(voice_id, headers)
+
+
+def delete_voice(voice_id: str, headers: dict) -> None:
+    """Две попытки: неудалённый клон занимает место в тарифе."""
+    for _ in range(2):
+        try:
+            response = requests.delete(
+                f"{ELEVENLABS_BASE}/voices/{voice_id}", headers=headers, timeout=5)
+            if response.ok or response.status_code == 404:
+                print(f"Deleted temp voice {voice_id}")
+                return
+            print(f"WARNING: delete {voice_id}: status {response.status_code}")
+        except requests.RequestException as error:
+            print(f"WARNING: delete {voice_id}: {error}")
+    print(f"ERROR: temp voice {voice_id} was not deleted, remove it in ElevenLabs")
+
+
+def audio_part(upload: UploadFile, data: bytes, default_name: str) -> tuple:
+    return (
+        upload.filename or default_name,
+        data,
+        upload.content_type or "application/octet-stream",
+    )
+
+
+def mp3_response(audio_bytes: bytes, name: str) -> StreamingResponse:
+    return StreamingResponse(
+        io.BytesIO(audio_bytes),
+        media_type="audio/mpeg",
+        headers={"Content-Disposition": f"attachment; filename={name}"},
+    )

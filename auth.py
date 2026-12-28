@@ -1,22 +1,18 @@
+import hmac
 import os
-from fastapi import Header, HTTPException, status
- 
-APP_API_KEY = os.environ.get("WAKEVOX_API_KEY", "")
- 
- 
+
+from fastapi import Header, HTTPException
+
+APP_API_KEY = os.environ.get("WAKEVOX_API_KEY", "").strip()
+
+
 async def verify_app_key(x_wakevox_key: str | None = Header(default=None)):
-    """
-    Dependency для FastAPI-роутов: проверяет заголовок X-WakeVox-Key.
-    Использование: @app.post("/generate", dependencies=[Depends(verify_app_key)])
-    """
+    """Пропускает только запросы с верным заголовком X-WakeVox-Key."""
     if not APP_API_KEY:
-        # Ключ не настроен на сервере — не блокируем, но громко пишем в лог,
-        # чтобы это не осталось незамеченным.
-        print("WARNING: WAKEVOX_API_KEY is not set on the server!")
-        return
- 
-    if x_wakevox_key is None or x_wakevox_key != APP_API_KEY:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Unauthorized",
-        )
+        # Без ключа сервер закрыт: иначе любой мог бы тратить деньги владельца.
+        print("ERROR: WAKEVOX_API_KEY is not set on the server, request rejected")
+        raise HTTPException(status_code=401, detail="Server key is not configured")
+
+    received = (x_wakevox_key or "").strip()
+    if not hmac.compare_digest(received.encode("utf-8"), APP_API_KEY.encode("utf-8")):
+        raise HTTPException(status_code=401, detail="Unauthorized")
