@@ -4,28 +4,16 @@ import uuid
 
 import requests
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 from fish_audio_sdk import ReferenceAudio, Session, TTSRequest
-from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.errors import RateLimitExceeded
 
 import server_limits
+import voice_fal
 from auth import verify_app_key
 
 
-def client_address(request: Request) -> str:
-    """Адрес самого пользователя: Render передаёт его в заголовке CF-Connecting-IP."""
-    address = request.headers.get("cf-connecting-ip")
-    if address:
-        return address.strip()
-    return request.client.host if request.client else "unknown"
-
-
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-
-limiter = Limiter(key_func=client_address)
-app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 FISH_API_KEY = os.environ.get("FISH_API_KEY", "")
 ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY", "")
@@ -57,14 +45,12 @@ async def root():
     return {"status": "ok"}
 
 
-# Обработчики ниже объявлены через def, а не async def: FastAPI выполняет их в
-# отдельных потоках, и долгий ответ ElevenLabs не останавливает весь сервер.
+# Обращения к Fish Audio и ElevenLabs выполняются в отдельных потоках,
+# поэтому их долгий ответ не останавливает весь сервер.
 
 
 @app.post("/generate", dependencies=[Depends(verify_app_key)])
-@limiter.limit("20/hour")
 def generate(
-    request: Request,
     prompt: str = Form(...),
     files: list[UploadFile] = File(...),
     emotion: list[UploadFile] = File(None),
@@ -98,12 +84,20 @@ def generate(
 
 
 @app.post("/generate_emotional", dependencies=[Depends(verify_app_key)])
-@limiter.limit("20/hour")
-def generate_emotional(
-    request: Request,
+async def generate_emotional(
     files: list[UploadFile] = File(...),
     emotional_audio: UploadFile = File(...),
 ):
+    """Если на Render задан FAL_KEY, работает fal.ai, иначе ElevenLabs."""
+    if voice_fal.FAL_KEY:
+        audio_bytes = await voice_fal.transform(files, emotional_audio)
+    else:
+        audio_bytes = await run_in_threadpool(elevenlabs_transform, files, emotional_audio)
+    print(f"Generated emotional voice: {len(audio_bytes)} bytes")
+    return mp3_response(audio_bytes, "generated_emotional.mp3")
+
+
+def elevenlabs_transform(files: list[UploadFile], emotional_audio: UploadFile) -> bytes:
     """
     ElevenLabs Voice Changer.
 
@@ -143,8 +137,7 @@ def generate_emotional(
             print(f"Error: {error}")
             raise HTTPException(status_code=500, detail="Voice service error") from error
 
-    print(f"Generated emotional voice: {len(audio_bytes)} bytes")
-    return mp3_response(audio_bytes, "generated_emotional.mp3")
+    return audio_bytes
 
 
 def change_voice(clone_parts: list, sample_part: tuple) -> bytes:

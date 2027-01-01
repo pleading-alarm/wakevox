@@ -1,4 +1,4 @@
-"""Ограничения сервера: размер, длина, очередь и дневной предел расходов.
+"""Ограничения сервера: размер, длина и очередь. Дневной предел по умолчанию выключен.
 
 Числа можно менять на Render в разделе Environment, не трогая код.
 """
@@ -26,8 +26,9 @@ MAX_ORIGINAL_SECONDS = _number("MAX_ORIGINAL_SECONDS", 300)
 MAX_CONCURRENT = _number("MAX_CONCURRENT", 3)
 MAX_WAITING = _number("MAX_WAITING", 15)
 WAIT_SECONDS = _number("WAIT_SECONDS", 40)
-DAILY_LIMIT_MINUTES = _number("DAILY_LIMIT_MINUTES", 60)
-DAILY_TEXT_REQUESTS = _number("DAILY_TEXT_REQUESTS", 200)
+# 0 означает «без дневного предела».
+DAILY_LIMIT_MINUTES = _number("DAILY_LIMIT_MINUTES", 0)
+DAILY_TEXT_REQUESTS = _number("DAILY_TEXT_REQUESTS", 0)
 
 MAX_FILES = 8  # 7 оригиналов и образец
 MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024
@@ -102,11 +103,12 @@ class DailyLimit:
     def take(self, amount: float) -> int:
         with self._lock:
             day = self._roll()
-            if self._used + amount > self.maximum:
+            if self.maximum > 0 and self._used + amount > self.maximum:
                 print(f"DAILY LIMIT REACHED: {self.name}, {self._used:.0f} of {self.maximum:.0f}")
                 raise HTTPException(status_code=429, detail="Daily limit reached")
             self._used += amount
-            print(f"Daily usage: {self.name}, {self._used:.0f} of {self.maximum:.0f}")
+            limit = f"{self.maximum:.0f}" if self.maximum > 0 else "no limit"
+            print(f"Daily usage: {self.name}, {self._used:.0f} of {limit}")
             return day
 
     def give_back(self, day: int, amount: float) -> None:
