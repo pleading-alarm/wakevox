@@ -5,3 +5,4 @@ fish-audio-sdk
 python-multipart
 requests
 httpx
+psycopg[binary]

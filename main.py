@@ -4,11 +4,12 @@ import os
 import uuid
 
 import requests
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fish_audio_sdk import ReferenceAudio, Session, TTSRequest
 
+import attempts
 import jobs
 import server_limits
 import voice_fal
@@ -102,13 +103,26 @@ async def generate_emotional(
 # Приложение 3.0: записи принимаются сразу, дальше телефон спрашивает, готово ли.
 
 
+@app.get("/jobs/attempts", dependencies=[Depends(verify_app_key)])
+def check_attempts(
+    x_device_id: str | None = Header(default=None),
+    x_access_code: str | None = Header(default=None),
+):
+    """Приложение 3.1 спрашивает до отправки записей. Ответ 402: нужна оплата."""
+    attempts.check(x_device_id, x_access_code)
+    return PlainTextResponse("ok")
+
+
 @app.post("/jobs", dependencies=[Depends(verify_app_key)])
 async def create_job(
     job_id: str = Form(...),
     files: list[UploadFile] = File(...),
     emotional_audio: UploadFile = File(...),
+    x_device_id: str | None = Header(default=None),
+    x_access_code: str | None = Header(default=None),
 ):
-    return job_status(await jobs.create(job_id, files, emotional_audio, transform_job))
+    return job_status(await jobs.create(
+        job_id, files, emotional_audio, transform_job, x_device_id, x_access_code))
 
 
 @app.get("/jobs/{job_id}", dependencies=[Depends(verify_app_key)])
@@ -127,7 +141,7 @@ async def get_job_result(job_id: str):
 @app.delete("/jobs/{job_id}", dependencies=[Depends(verify_app_key)])
 async def delete_job(job_id: str):
     """Телефон получил результат или пользователь отменил трансформацию."""
-    jobs.remove(job_id)
+    await jobs.cancel(job_id)
     return PlainTextResponse("removed")
 
 
