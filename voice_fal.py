@@ -23,7 +23,7 @@ FAL_KEY = os.environ.get("FAL_KEY", "").strip()
 FAL_QUEUE = os.environ.get("FAL_QUEUE", "https://queue.fal.run")
 FAL_MODEL = os.environ.get("FAL_MODEL", "resemble-ai/chatterboxhd/speech-to-speech")
 
-# Приложение ждёт ответа 180 секунд, сервер должен ответить чуть раньше.
+# Приложение до версии 3.0 ждёт ответа 180 секунд, сервер должен ответить чуть раньше.
 TOTAL_SECONDS = 165
 # Модель слушает только начало оригинала, поэтому длинный отрывок не нужен.
 REFERENCE_SECONDS = 20
@@ -71,8 +71,8 @@ def _shared_client():
     return _client
 
 
-async def transform(files: list, emotional_audio) -> bytes:
-    deadline = time.monotonic() + TOTAL_SECONDS
+async def transform(files: list, emotional_audio, total_seconds: float = TOTAL_SECONDS) -> bytes:
+    deadline = time.monotonic() + total_seconds
     headers = {
         "Authorization": f"Key {FAL_KEY}",
         # Записи голоса не хранятся в истории fal.ai, готовый файл живёт 10 минут.
@@ -89,7 +89,12 @@ async def transform(files: list, emotional_audio) -> bytes:
             del body
             # Ответы httpx ссылаются сами на себя и без этого долго держат записи в памяти.
             gc.collect()
-        await _wait(client, job, headers, deadline)
+        try:
+            await _wait(client, job, headers, deadline)
+        except asyncio.CancelledError:
+            # Пользователь отменил трансформацию: убираем её и из очереди fal.ai.
+            await _cancel(client, job, headers)
+            raise
         async with _audio_work:
             result = await _download(client, job, headers)
             gc.collect()
@@ -191,7 +196,7 @@ async def _wait(client, job: dict, headers: dict, deadline: float) -> None:
     failures = 0
     while time.monotonic() < deadline:
         await asyncio.sleep(pause)
-        pause = min(pause * 1.2, 3.0)
+        pause = min(pause * 1.2, 5.0)
         try:
             response = await client.get(job["status_url"], headers=headers)
             response.raise_for_status()
@@ -210,12 +215,17 @@ async def _wait(client, job: dict, headers: dict, deadline: float) -> None:
                 raise HTTPException(status_code=500, detail="Voice service error")
             return
 
-    print(f"fal.ai job {job['request_id']}: timeout, cancelling")
+    print(f"fal.ai job {job['request_id']}: timeout")
+    await _cancel(client, job, headers)
+    raise HTTPException(status_code=504, detail="Voice service timeout")
+
+
+async def _cancel(client, job: dict, headers: dict) -> None:
+    print(f"fal.ai job {job['request_id']}: cancelling")
     try:
         await client.put(job["cancel_url"], headers=headers)
-    except httpx.HTTPError:
-        pass
-    raise HTTPException(status_code=504, detail="Voice service timeout")
+    except httpx.HTTPError as error:
+        print(f"fal.ai cancel failed: {type(error).__name__}")
 
 
 def _check(response, step: str) -> None:
