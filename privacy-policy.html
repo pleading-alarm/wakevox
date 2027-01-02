@@ -2,62 +2,127 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>WakeVox — Privacy Policy</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simple Voice Transformer — Privacy Policy</title>
 <style>
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    max-width: 720px;
-    margin: 40px auto;
-    padding: 0 20px;
-    line-height: 1.6;
-    color: #222;
-  }
-  h1 { font-size: 1.8em; margin-bottom: 0; }
-  .updated { color: #666; font-size: 0.9em; margin-top: 4px; margin-bottom: 32px; }
-  h2 { font-size: 1.2em; margin-top: 32px; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+         max-width: 720px; margin: 40px auto; padding: 0 20px; line-height: 1.6; color: #222; background: #fff; }
+  h1 { font-size: 1.7em; margin-bottom: 0; }
+  h2 { font-size: 1.15em; margin-top: 28px; }
+  .updated { color: #666; font-size: .9em; }
   a { color: #2a5db0; }
+  hr { margin: 56px 0; border: 0; border-top: 1px solid #ddd; }
 </style>
 </head>
 <body>
+<p><a href="#ru">Русская версия</a></p>
 
 <h1>Privacy Policy</h1>
-<p class="updated">Last updated: June 26, 2026</p>
+<p class="updated">Simple Voice Transformer for Android. Last updated: January 1, 2027</p>
+<p>This policy explains what data the Simple Voice Transformer app ("the app") uses, where it is sent and how long it is kept. "We" means the developer of the app. Contact: <a href="mailto:simplevoicetransformer@gmail.com">simplevoicetransformer@gmail.com</a>.</p>
 
-<p>This Privacy Policy describes how WakeVox ("we", "us", or "our") handles information when you use our mobile application WakeVox (the "App").</p>
+<h2>1. Data stored on your phone</h2>
+<p>Voice recordings, results and the names you give them are stored in the app's private storage. Recordings and results are excluded from cloud backup. You can delete them in the app at any time. Uninstalling the app deletes them all.</p>
 
-<h2>1. Information We Collect</h2>
-<p>We do not collect, store, or transmit any personal information, such as your name, email address, or location. The App does not require you to create an account or sign in.</p>
-<p>Alarms, timers, settings, and generated audio files are stored locally on your device. The only data that leaves your device is described in the "Voice Generation Feature" section below.</p>
-
-<h2>2. Voice Generation Feature</h2>
-<p>When you use the voice generation feature, your recorded voice sample and the wake-up text prompt are uploaded to our server and forwarded to a third-party AI voice synthesis service, solely for the purpose of generating the requested audio. Please refer to the third-party provider's privacy policy for details on how they handle this data.</p>
-<p>At this time, we do not offer a dedicated process for users to request deletion of voice recordings or generated audio submitted through this feature. If you have concerns about data you've submitted, you may contact us using the email address below.</p>
-
-<h2>3. In-App Purchases</h2>
-<p>The App offers in-app purchases processed entirely through Google Play. We do not collect or store any payment or billing information. All transactions are handled by Google in accordance with their Privacy Policy.</p>
-
-<h2>4. Third-Party Services</h2>
-<p>The App uses Google Play Billing for in-app purchases. Google may collect certain data as part of their services. We encourage you to review Google's Privacy Policy.</p>
-
-<h2>5. Permissions</h2>
-<p>The App may request the following device permissions:</p>
+<h2>2. Data sent when you transform a voice</h2>
+<p>Nothing is sent while you only record or add a voice. When you start a transformation, the app sends to our server:</p>
 <ul>
-  <li><strong>Notifications / Alarms</strong> – to ring alarms and send reminders</li>
-  <li><strong>Storage</strong> – to save generated audio files locally on your device</li>
-  <li><strong>Internet</strong> – only for AI voice generation and in-app purchases</li>
+  <li>the original voice recordings you selected and your sample recording;</li>
+  <li>a code derived from your phone's Android ID. The Android ID itself is not sent. We use the code to count free transformations;</li>
+  <li>a random number of the transformation.</li>
 </ul>
-<p>No permission is used to collect personal data.</p>
+<p>Our server also receives your IP address, as with any internet connection. It appears in technical logs. We do not ask for your name, email or phone number, and the app has no user accounts.</p>
 
-<h2>6. Children's Privacy</h2>
-<p>Our App is not directed at children under the age of 13. We do not knowingly collect personal information from children.</p>
+<h2>3. Who processes the data</h2>
+<p>We do not sell your data or use it for advertising. We share it only with services needed for the app to work:</p>
+<ul>
+  <li><b>ElevenLabs</b> or <b>fal.ai</b>: voice processing. They receive the recordings. One of the two services is used for each transformation;</li>
+  <li><b>Render</b>: hosting of our server and its technical logs;</li>
+  <li><b>Neon</b>: the database with the count of free transformations. It contains no recordings.</li>
+</ul>
+<p>These services may process data in the United States and other countries. Their own privacy policies also apply. Data is sent over an encrypted connection.</p>
 
-<h2>7. Changes to This Policy</h2>
-<p>We may update this Privacy Policy from time to time. Any changes will be reflected on this page with an updated date. Continued use of the App after changes constitutes your acceptance of the updated policy.</p>
+<h2>4. How long data is kept</h2>
+<ul>
+  <li>Your recordings are deleted from our server when the transformation ends.</li>
+  <li>The result is deleted from our server after your phone receives it, or after about one hour.</li>
+  <li>With ElevenLabs, we create a temporary voice and request its deletion right after the transformation. ElevenLabs may keep other data about the request under its own policy.</li>
+  <li>With fal.ai, we ask the service not to store the request data and to delete the result file after about 10 minutes.</li>
+  <li>The phone code, the number of the transformation and its time are kept while the app is in operation, so that free transformations are not given again.</li>
+</ul>
 
-<h2>8. Contact Us</h2>
-<p>If you have any questions about this Privacy Policy, please contact us at:<br>
-<a href="mailto:1856hdjacu@gmail.com">1856hdjacu@gmail.com</a></p>
+<h2>5. Other people's voices</h2>
+<p>A voice can identify a person, and in some countries it is specially protected data. Add only your own voice or the voice of a person who has given you permission. Do not use results to deceive, impersonate or harm anyone. If you believe your voice was used without permission, write to us.</p>
 
+<h2>6. Permissions</h2>
+<ul>
+  <li><b>Microphone</b>: only to record a voice when you press the record button.</li>
+  <li><b>Internet</b>: only for voice transformation.</li>
+</ul>
+
+<h2>7. Your choices</h2>
+<p>You can decline to send recordings by not starting a transformation. You may ask us about your data, or ask us to delete it, by email. Depending on your country, you may have further rights, including the right to complain to a data protection authority. We do not know who a phone code belongs to, so we may need additional details to find a record.</p>
+
+<h2>8. Children</h2>
+<p>The app is not intended for children under 13, and we do not knowingly collect their data. If you believe a child has used the app, write to us.</p>
+
+<h2>9. Changes</h2>
+<p>If this policy changes, we will publish the new version on this page and update the date above.</p>
+
+<hr>
+
+<div id="ru" lang="ru">
+<h1>Политика конфиденциальности</h1>
+<p class="updated">Simple Voice Transformer для Android. Обновлено 1 января 2027 года</p>
+<p>Здесь описано, какие данные использует приложение Simple Voice Transformer, куда они отправляются и сколько хранятся. «Мы» означает разработчика приложения. Связь: <a href="mailto:simplevoicetransformer@gmail.com">simplevoicetransformer@gmail.com</a>.</p>
+
+<h2>1. Что хранится на телефоне</h2>
+<p>Записи голоса, результаты и их названия хранятся в закрытой памяти приложения. Записи и результаты не попадают в облачную резервную копию. Их можно удалить в приложении в любой момент. При удалении приложения они удаляются полностью.</p>
+
+<h2>2. Что отправляется при трансформации</h2>
+<p>Пока вы только записываете или добавляете голос, ничего не отправляется. Когда вы запускаете трансформацию, приложение передаёт на наш сервер:</p>
+<ul>
+  <li>выбранные оригиналы голоса и ваш образец;</li>
+  <li>код, полученный из Android ID телефона. Сам Android ID не передаётся. По этому коду мы считаем бесплатные трансформации;</li>
+  <li>случайный номер трансформации.</li>
+</ul>
+<p>Как при любом подключении к интернету, сервер получает ваш IP-адрес. Он виден в технических журналах. Мы не спрашиваем имя, почту и телефон, аккаунтов в приложении нет.</p>
+
+<h2>3. Кто обрабатывает данные</h2>
+<p>Мы не продаём данные и не используем их для рекламы. Мы передаём их только сервисам, без которых приложение не работает:</p>
+<ul>
+  <li><b>ElevenLabs</b> или <b>fal.ai</b>: обработка голоса. Они получают записи. Для каждой трансформации используется один из двух сервисов;</li>
+  <li><b>Render</b>: размещение нашего сервера и технические журналы;</li>
+  <li><b>Neon</b>: база со счётом бесплатных трансформаций. Записей голоса в ней нет.</li>
+</ul>
+<p>Эти сервисы могут обрабатывать данные в США и других странах. Для них действуют и их собственные политики. Данные передаются по зашифрованному соединению.</p>
+
+<h2>4. Сколько хранятся данные</h2>
+<ul>
+  <li>Ваши записи удаляются с нашего сервера, когда трансформация закончилась.</li>
+  <li>Результат удаляется с нашего сервера после получения телефоном или примерно через час.</li>
+  <li>В ElevenLabs мы создаём временный голос и сразу после трансформации запрашиваем его удаление. Другие данные о запросе ElevenLabs может хранить по своей политике.</li>
+  <li>Сервис fal.ai мы просим не сохранять данные запроса и удалить готовый файл примерно через 10 минут.</li>
+  <li>Код телефона, номер и время трансформации хранятся, пока работает приложение, чтобы бесплатные трансформации не выдавались повторно.</li>
+</ul>
+
+<h2>5. Голоса других людей</h2>
+<p>По голосу можно узнать человека, и в некоторых странах такие данные особо защищены. Добавляйте только свой голос или голос человека, который дал вам разрешение. Нельзя использовать результаты для обмана, выдавать себя за другого или причинять вред. Если вы считаете, что ваш голос использовали без разрешения, напишите нам.</p>
+
+<h2>6. Разрешения</h2>
+<ul>
+  <li><b>Микрофон</b>: только для записи голоса, когда вы нажали кнопку записи.</li>
+  <li><b>Интернет</b>: только для трансформации голоса.</li>
+</ul>
+
+<h2>7. Ваш выбор</h2>
+<p>Чтобы не отправлять записи, не запускайте трансформацию. Вы можете написать нам, чтобы узнать о своих данных или попросить их удалить. В зависимости от страны у вас могут быть и другие права, в том числе право подать жалобу в орган по защите данных. Мы не знаем, кому принадлежит код телефона, поэтому для поиска записи могут понадобиться дополнительные сведения.</p>
+
+<h2>8. Дети</h2>
+<p>Приложение не предназначено для детей младше 13 лет, и мы сознательно не собираем их данные. Если вы считаете, что приложением пользовался ребёнок, напишите нам.</p>
+
+<h2>9. Изменения</h2>
+<p>Если политика изменится, новая версия появится на этой странице, а дата вверху обновится.</p>
+</div>
 </body>
 </html>

@@ -48,6 +48,13 @@ async def root():
     return {"status": "ok"}
 
 
+@app.api_route("/privacy", methods=["GET", "HEAD"])
+async def privacy():
+    """Политика конфиденциальности: ссылка на неё нужна приложению и Google Play."""
+    page = os.path.join(os.path.dirname(os.path.abspath(__file__)), "privacy-policy.html")
+    return FileResponse(page, media_type="text/html")
+
+
 # Обращения к Fish Audio и ElevenLabs выполняются в отдельных потоках,
 # поэтому их долгий ответ не останавливает весь сервер.
 
